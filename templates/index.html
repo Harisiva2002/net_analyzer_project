@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Network Traffic Analyzer</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0d1117; color: #c9d1d9; font-family: 'Segoe UI', monospace; }
+
+        header {
+            background: #161b22; border-bottom: 1px solid #30363d;
+            padding: 16px 32px; display: flex; align-items: center; justify-content: space-between;
+        }
+        header h1 { color: #58a6ff; font-size: 1.3rem; }
+        .header-actions { display: flex; gap: 10px; align-items: center; }
+
+        nav { background: #161b22; padding: 8px 32px; border-bottom: 1px solid #30363d; }
+        nav a { color: #8b949e; text-decoration: none; margin-right: 24px; padding: 6px 0; font-size: 0.9rem; }
+        nav a.active, nav a:hover { color: #58a6ff; border-bottom: 2px solid #58a6ff; }
+
+        .container { padding: 24px 32px; }
+
+        /* Stats */
+        .stats-row { display: flex; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+        .stat-card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px 24px; flex: 1; min-width: 160px; }
+        .stat-card .label { font-size: 0.75rem; color: #8b949e; text-transform: uppercase; letter-spacing: 1px; }
+        .stat-card .value { font-size: 1.8rem; font-weight: bold; color: #58a6ff; margin-top: 4px; }
+        .stat-card.danger .value { color: #f85149; }
+
+        /* Two-column layout for chart + filters */
+        .top-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+        @media (max-width: 900px) { .top-row { grid-template-columns: 1fr; } }
+
+        .panel { background: #161b22; border: 1px solid #30363d; border-radius: 8px; }
+        .panel-header {
+            padding: 14px 20px; border-bottom: 1px solid #30363d;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .panel-header h2 { font-size: 0.95rem; color: #e6edf3; }
+        .auto-badge { font-size: 0.72rem; background: #1f6feb33; color: #58a6ff; border: 1px solid #1f6feb; border-radius: 4px; padding: 2px 8px; }
+
+        /* Filter bar */
+        .filter-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+        .filter-row { display: flex; gap: 10px; flex-wrap: wrap; }
+        .filter-row input, .filter-row select {
+            background: #0d1117; border: 1px solid #30363d; color: #c9d1d9;
+            border-radius: 6px; padding: 7px 12px; font-size: 0.82rem; flex: 1; min-width: 120px;
+        }
+        .filter-row input:focus, .filter-row select:focus { outline: none; border-color: #58a6ff; }
+
+        .btn { border: none; border-radius: 6px; padding: 7px 16px; font-size: 0.82rem; cursor: pointer; font-weight: 600; text-decoration: none; display: inline-block; }
+        .btn-primary { background: #1f6feb; color: #fff; }
+        .btn-primary:hover { background: #388bfd; }
+        .btn-success { background: #238636; color: #fff; }
+        .btn-success:hover { background: #2ea043; }
+        .btn-reset { background: #21262d; color: #c9d1d9; border: 1px solid #30363d; }
+        .btn-reset:hover { background: #30363d; }
+
+        /* Chart */
+        .chart-body { padding: 20px; }
+
+        /* Table */
+        table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+        thead th { padding: 10px 14px; background: #0d1117; text-align: left; color: #8b949e; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; border-bottom: 1px solid #30363d; }
+        tbody tr { border-bottom: 1px solid #21262d; transition: background 0.15s; }
+        tbody tr:hover { background: #1c2128; }
+        tbody td { padding: 9px 14px; }
+
+        .flagged-row { background: #3d1418 !important; }
+        .flagged-row:hover { background: #4d1a1f !important; }
+        .threat-badge { background: #f8514933; color: #f85149; border: 1px solid #f85149; border-radius: 4px; font-size: 0.7rem; padding: 1px 6px; margin-left: 6px; }
+
+        .proto-tcp  { color: #58a6ff; }
+        .proto-udp  { color: #3fb950; }
+        .proto-other { color: #8b949e; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>🛡️ Network Traffic Analyzer</h1>
+    <div class="header-actions">
+        <a href="/export/csv" class="btn btn-success">⬇ Export CSV</a>
+        <span style="font-size:0.78rem;color:#8b949e;background:#21262d;border:1px solid #30363d;border-radius:20px;padding:6px 14px;">
+            Auto-refresh: <span style="color:#58a6ff;font-weight:bold;">ON</span> (5s)
+        </span>
+    </div>
+</header>
+
+<nav>
+    <a href="/" class="active">📡 Live Packets</a>
+    <a href="/flagged">⚠️ Flagged IPs</a>
+</nav>
+
+<div class="container">
+
+    <!-- Stats -->
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="label">Packets Shown</div>
+            <div class="value" id="totalPackets">{{ packets|length }}</div>
+        </div>
+        <div class="stat-card danger">
+            <div class="label">Flagged IPs</div>
+            <div class="value">{{ flagged_ips|length }}</div>
+        </div>
+        <div class="stat-card">
+            <div class="label">Status</div>
+            <div class="value" style="font-size:1rem;padding-top:6px;color:#3fb950;">🟢 Live</div>
+        </div>
+    </div>
+
+    <!-- Top row: Top Talkers chart + Filter controls -->
+    <div class="top-row">
+
+        <!-- Top Talkers Chart -->
+        <div class="panel">
+            <div class="panel-header"><h2>📊 Top Talkers (by packet count)</h2></div>
+            <div class="chart-body">
+                <canvas id="topTalkersChart" height="180"></canvas>
+            </div>
+        </div>
+
+        <!-- Packet Filters -->
+        <div class="panel">
+            <div class="panel-header"><h2>🔍 Filter Packets</h2></div>
+            <div class="filter-body">
+                <div class="filter-row">
+                    <input type="text"   id="filterIP"       placeholder="Source IP (e.g. 192.168)" />
+                    <input type="number" id="filterPort"     placeholder="Port (e.g. 443)" min="0" max="65535" />
+                    <select id="filterProtocol">
+                        <option value="ALL">All Protocols</option>
+                        <option value="TCP">TCP</option>
+                        <option value="UDP">UDP</option>
+                        <option value="OTHER">OTHER</option>
+                    </select>
+                </div>
+                <div class="filter-row">
+                    <button class="btn btn-primary" onclick="applyFilter()">Apply Filter</button>
+                    <button class="btn btn-reset"   onclick="resetFilter()">Reset</button>
+                </div>
+                <small style="color:#8b949e;">Filters apply to the live table immediately. Auto-refresh keeps results updated.</small>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Packet Table -->
+    <div class="panel">
+        <div class="panel-header">
+            <h2>Captured Packets (last 200)</h2>
+            <span class="auto-badge">⟳ Live</span>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th><th>Timestamp</th><th>Source IP</th><th>Destination IP</th>
+                    <th>Protocol</th><th>Port</th><th>Length</th>
+                </tr>
+            </thead>
+            <tbody id="packetTable">
+                {% for p in packets %}
+                <tr class="{{ 'flagged-row' if p.src_ip in flagged_ips else '' }}">
+                    <td>{{ p.id }}</td>
+                    <td>{{ p.timestamp }}</td>
+                    <td>{{ p.src_ip }}{% if p.src_ip in flagged_ips %}<span class="threat-badge">⚠ THREAT</span>{% endif %}</td>
+                    <td>{{ p.dst_ip }}</td>
+                    <td class="proto-{{ p.protocol|lower }}">{{ p.protocol }}</td>
+                    <td>{{ p.port or '—' }}</td>
+                    <td>{{ p.length }} B</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+</div>
+
+<script>
+/* ── Top Talkers Chart ─────────────────────────────────────── */
+let chart = null;
+
+async function loadTopTalkers() {
+    const res  = await fetch("/api/top-talkers");
+    const data = await res.json();
+    const labels = data.map(d => d.ip);
+    const counts = data.map(d => d.count);
+
+    if (chart) { chart.destroy(); }
+    chart = new Chart(document.getElementById("topTalkersChart"), {
+        type: "bar",
+        data: {
+            labels,
+            datasets: [{
+                label: "Packets",
+                data: counts,
+                backgroundColor: "#1f6feb99",
+                borderColor: "#58a6ff",
+                borderWidth: 1,
+                borderRadius: 4,
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { ticks: { color: "#8b949e", maxRotation: 30 }, grid: { color: "#21262d" } },
+                y: { ticks: { color: "#8b949e" }, grid: { color: "#21262d" } }
+            }
+        }
+    });
+}
+loadTopTalkers();
+
+/* ── Packet Table Refresh with Filters ────────────────────── */
+let currentFilters = {};
+
+async function refreshPackets() {
+    const params = new URLSearchParams(currentFilters);
+    try {
+        const res     = await fetch("/api/packets?" + params.toString());
+        const packets = await res.json();
+        document.getElementById("totalPackets").textContent = packets.length;
+        const tbody = document.getElementById("packetTable");
+        tbody.innerHTML = packets.map(p => `
+            <tr class="${p.flagged ? 'flagged-row' : ''}">
+                <td>${p.id}</td>
+                <td>${p.timestamp}</td>
+                <td>${p.src_ip}${p.flagged ? '<span class="threat-badge">⚠ THREAT</span>' : ''}</td>
+                <td>${p.dst_ip}</td>
+                <td class="proto-${(p.protocol||'other').toLowerCase()}">${p.protocol}</td>
+                <td>${p.port || '—'}</td>
+                <td>${p.length} B</td>
+            </tr>`).join("");
+    } catch(e) { console.error("Refresh failed:", e); }
+}
+
+function applyFilter() {
+    currentFilters = {
+        src_ip:   document.getElementById("filterIP").value.trim(),
+        port:     document.getElementById("filterPort").value.trim(),
+        protocol: document.getElementById("filterProtocol").value,
+    };
+    // Remove empty values
+    Object.keys(currentFilters).forEach(k => { if (!currentFilters[k] || currentFilters[k] === "ALL") delete currentFilters[k]; });
+    refreshPackets();
+}
+
+function resetFilter() {
+    document.getElementById("filterIP").value = "";
+    document.getElementById("filterPort").value = "";
+    document.getElementById("filterProtocol").value = "ALL";
+    currentFilters = {};
+    refreshPackets();
+}
+
+// Auto-refresh table AND chart every 5 seconds
+setInterval(() => { refreshPackets(); loadTopTalkers(); }, 5000);
+</script>
+
+</body>
+</html>

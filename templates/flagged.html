@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Flagged IPs — Network Traffic Analyzer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0d1117; color: #c9d1d9; font-family: 'Segoe UI', monospace; }
+
+        header {
+            background: #161b22; border-bottom: 1px solid #30363d;
+            padding: 16px 32px; display: flex; align-items: center; justify-content: space-between;
+        }
+        header h1 { color: #f85149; font-size: 1.3rem; }
+
+        nav { background: #161b22; padding: 8px 32px; border-bottom: 1px solid #30363d; }
+        nav a { color: #8b949e; text-decoration: none; margin-right: 24px; padding: 6px 0; font-size: 0.9rem; }
+        nav a.active, nav a:hover { color: #58a6ff; border-bottom: 2px solid #58a6ff; }
+
+        .container { padding: 24px 32px; }
+
+        .empty-state {
+            text-align: center; padding: 60px;
+            color: #8b949e; border: 1px dashed #30363d;
+            border-radius: 8px; background: #161b22;
+        }
+        .empty-state .icon { font-size: 3rem; margin-bottom: 16px; }
+        .empty-state p { font-size: 1rem; }
+
+        .panel { background: #161b22; border: 1px solid #30363d; border-radius: 8px; }
+        .panel-header { padding: 14px 20px; border-bottom: 1px solid #30363d; }
+        .panel-header h2 { font-size: 0.95rem; color: #e6edf3; }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+        thead th {
+            padding: 10px 14px; background: #0d1117; text-align: left;
+            color: #8b949e; font-weight: 600; text-transform: uppercase;
+            letter-spacing: 0.6px; border-bottom: 1px solid #30363d;
+        }
+        tbody tr { border-bottom: 1px solid #21262d; }
+        tbody tr:hover { background: #1c2128; }
+        tbody td { padding: 9px 14px; }
+
+        .score-high { color: #f85149; font-weight: bold; }
+        .score-med  { color: #e3b341; }
+        .score-low  { color: #3fb950; }
+
+        .abuseipdb-link {
+            color: #58a6ff; text-decoration: none; font-size: 0.75rem;
+            border: 1px solid #1f6feb; border-radius: 4px; padding: 2px 8px;
+        }
+        .abuseipdb-link:hover { background: #1f6feb22; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>⚠️ Flagged Malicious IPs</h1>
+</header>
+<nav>
+    <a href="/">📡 Live Packets</a>
+    <a href="/flagged" class="active">⚠️ Flagged IPs</a>
+</nav>
+
+<div class="container">
+    {% if flagged_ips %}
+    <div class="panel">
+        <div class="panel-header">
+            <h2>{{ flagged_ips|length }} Malicious IP(s) detected (Abuse Score > 25%)</h2>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>IP Address</th>
+                    <th>Abuse Score</th>
+                    <th>Country</th>
+                    <th>ISP</th>
+                    <th>Last Checked</th>
+                    <th>Report</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ip in flagged_ips %}
+                <tr>
+                    <td><strong>{{ ip.ip }}</strong></td>
+                    <td>
+                        <span class="
+                            {% if ip.abuse_score >= 75 %}score-high
+                            {% elif ip.abuse_score >= 40 %}score-med
+                            {% else %}score-low{% endif %}">
+                            {{ ip.abuse_score }}%
+                        </span>
+                    </td>
+                    <td>{{ ip.country or '?' }}</td>
+                    <td>{{ ip.isp or 'Unknown' }}</td>
+                    <td>{{ ip.last_checked }}</td>
+                    <td>
+                        <a class="abuseipdb-link"
+                           href="https://www.abuseipdb.com/check/{{ ip.ip }}"
+                           target="_blank">View on AbuseIPDB ↗</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <div class="icon">✅</div>
+        <p>No malicious IPs detected yet. Make sure your capture engine is running and you have an AbuseIPDB API key set in <code>capture.py</code>.</p>
+    </div>
+    {% endif %}
+</div>
+</body>
+</html>

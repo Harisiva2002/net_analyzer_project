@@ -1,0 +1,6 @@
+scapy
+flask
+flask-limiter
+flask-sqlalchemy
+requests
+python-dotenv
